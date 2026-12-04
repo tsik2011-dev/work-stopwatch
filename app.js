@@ -5,6 +5,7 @@
   const engine = E.createEngine();
 
   let selectedDateKey = E.formatDateKey(Date.now());
+  let selectedYearMonth = E.formatYearMonth(Date.now());
   let wakeLockSentinel = null;
   let worker = null;
 
@@ -182,18 +183,115 @@
     }
   }
 
+  function renderMonthlySection(now) {
+    const todayKey = E.formatDateKey(now);
+    const currentYm = E.formatYearMonth(now);
+    const mSummary = engine.computeMonthlySummary(selectedYearMonth, now);
+    const stats = engine.getStorageStats(now);
+
+    document.getElementById('month-title').textContent = E.formatYearMonthDisplay(selectedYearMonth);
+    document.getElementById('month-current-badge').style.display = selectedYearMonth === currentYm ? 'block' : 'none';
+    document.getElementById('storage-status-pill').textContent =
+      `1ヶ月分以上 自動二重保存中${stats.storagePersisted ? ' (保護有効)' : ''} • 記録 ${stats.recordedDays}日 / ${stats.totalSegments}件`;
+
+    document.getElementById('month-work').textContent = E.formatDurationHms(mSummary.totalWorkMs, false);
+    document.getElementById('month-avg').textContent =
+      `${mSummary.activeWorkDays}日 / ${E.formatCompactTime(mSummary.averageWorkMsPerActiveDay)}`;
+    document.getElementById('month-break').textContent = E.formatDurationHms(mSummary.totalBreakMs, false);
+    document.getElementById('month-other').textContent = E.formatDurationHms(mSummary.totalOtherMs, false);
+
+    const mBarEl = document.getElementById('month-stacked-bar');
+    const mBreakEl = document.getElementById('month-cat-breakdown');
+    mBarEl.innerHTML = '';
+    mBreakEl.innerHTML = '';
+
+    if (mSummary.totalTrackedMs > 0) {
+      for (const ct of mSummary.categoryTotals) {
+        const pct = (ct.durationMs / mSummary.totalTrackedMs) * 100;
+        const seg = document.createElement('div');
+        seg.style.width = `${Math.max(1.5, pct)}%`;
+        seg.style.backgroundColor = ct.color;
+        mBarEl.appendChild(seg);
+
+        const row = document.createElement('div');
+        row.className = 'cat-row';
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="dot" style="background:${ct.color}"></span>
+            <span>${ct.emoji} ${escapeHtml(ct.categoryName)}</span>
+          </div>
+          <div style="font-variant-numeric:tabular-nums;font-weight:700;">
+            ${E.formatDurationHms(ct.durationMs, false)} (${Math.round(pct)}%)
+          </div>
+        `;
+        mBreakEl.appendChild(row);
+      }
+    } else {
+      mBreakEl.innerHTML = '<div class="log-sub">この月の記録はまだありません。</div>';
+    }
+
+    // 7-column calendar grid
+    const gridEl = document.getElementById('month-calendar-grid');
+    gridEl.innerHTML = '';
+    for (let blank = 0; blank < mSummary.firstWeekday; blank++) {
+      const emptyCell = document.createElement('div');
+      emptyCell.className = 'cal-cell empty';
+      gridEl.appendChild(emptyCell);
+    }
+
+    for (const dayInfo of mSummary.days) {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'cal-cell' +
+        (dayInfo.dateKey === todayKey ? ' today' : '') +
+        (dayInfo.dateKey === selectedDateKey ? ' selected' : '');
+
+      const workLabel = dayInfo.workMs > 0 ? E.formatTinyDuration(dayInfo.workMs) : '';
+      let barHtml = '';
+      if (dayInfo.totalMs > 0) {
+        const wPct = (dayInfo.workMs / dayInfo.totalMs) * 100;
+        const bPct = (dayInfo.breakMs / dayInfo.totalMs) * 100;
+        const oPct = (dayInfo.otherMs / dayInfo.totalMs) * 100;
+        barHtml = `<div class="cal-mini-bar">` +
+          (wPct > 0 ? `<div style="width:${wPct}%;background:#60a5fa"></div>` : '') +
+          (bPct > 0 ? `<div style="width:${bPct}%;background:#fbbf24"></div>` : '') +
+          (oPct > 0 ? `<div style="width:${oPct}%;background:#a78bfa"></div>` : '') +
+          `</div>`;
+      } else {
+        barHtml = `<div class="cal-mini-bar"></div>`;
+      }
+
+      cell.innerHTML = `
+        <span class="cal-day-num">${dayInfo.day}</span>
+        <span class="cal-work-txt">${workLabel}</span>
+        ${barHtml}
+      `;
+      cell.addEventListener('click', () => {
+        selectedDateKey = dayInfo.dateKey;
+        renderHistory();
+      });
+      gridEl.appendChild(cell);
+    }
+  }
+
   function renderHistory(nowOverride) {
     const now = nowOverride != null ? nowOverride : Date.now();
     const todayKey = E.formatDateKey(now);
+    renderMonthlySection(now);
+
     const summary = engine.computeDailySummary(selectedDateKey, now);
 
     document.getElementById('history-date-title').textContent = E.formatDateDisplay(selectedDateKey);
     document.getElementById('history-today-badge').style.display = selectedDateKey === todayKey ? 'block' : 'none';
+    const jumpInput = document.getElementById('input-jump-date');
+    if (jumpInput && jumpInput.value !== selectedDateKey) {
+      jumpInput.value = selectedDateKey;
+    }
 
-    // Recent date chips
+    // Recent date chips (up to 35 days = >1 month)
     const chipsEl = document.getElementById('recent-dates-chips');
     chipsEl.innerHTML = '';
-    for (const dk of engine.getRecentDateKeys(now).slice(0, 12)) {
+    for (const dk of engine.getRecentDateKeys(now).slice(0, 35)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chip' + (dk === selectedDateKey ? ' selected' : '');
@@ -204,6 +302,7 @@
       }
       btn.addEventListener('click', () => {
         selectedDateKey = dk;
+        selectedYearMonth = dk.slice(0, 7);
         renderHistory();
       });
       chipsEl.appendChild(btn);
@@ -672,18 +771,47 @@
       }
     });
 
-    // History Date Nav & Exports
+    // Monthly Calendar & Date Nav & Exports
+    document.getElementById('btn-prev-month').addEventListener('click', () => {
+      selectedYearMonth = E.shiftYearMonth(selectedYearMonth, -1);
+      selectedDateKey = selectedYearMonth + '-01';
+      renderHistory();
+    });
+    document.getElementById('btn-next-month').addEventListener('click', () => {
+      selectedYearMonth = E.shiftYearMonth(selectedYearMonth, 1);
+      selectedDateKey = selectedYearMonth + '-01';
+      renderHistory();
+    });
+    document.getElementById('btn-this-month').addEventListener('click', () => {
+      const now = Date.now();
+      selectedYearMonth = E.formatYearMonth(now);
+      selectedDateKey = E.formatDateKey(now);
+      renderHistory();
+    });
+    document.getElementById('input-jump-date').addEventListener('change', (ev) => {
+      if (ev.target.value) {
+        selectedDateKey = ev.target.value;
+        selectedYearMonth = selectedDateKey.slice(0, 7);
+        renderHistory();
+      }
+    });
     document.getElementById('btn-prev-day').addEventListener('click', () => {
       selectedDateKey = E.shiftDateKey(selectedDateKey, -1);
+      selectedYearMonth = selectedDateKey.slice(0, 7);
       renderHistory();
     });
     document.getElementById('btn-next-day').addEventListener('click', () => {
       selectedDateKey = E.shiftDateKey(selectedDateKey, 1);
+      selectedYearMonth = selectedDateKey.slice(0, 7);
       renderHistory();
     });
+    document.getElementById('btn-export-month-csv').addEventListener('click', () => {
+      downloadTextFile(`稼働ログ_${selectedYearMonth}.csv`, engine.exportCsv(selectedYearMonth), 'text/csv;charset=utf-8');
+      showToast(`${E.formatYearMonthDisplay(selectedYearMonth)}のCSVをダウンロードしました`);
+    });
     document.getElementById('btn-export-csv').addEventListener('click', () => {
-      downloadTextFile(`稼働ログ_${selectedDateKey}.csv`, engine.exportCsv(), 'text/csv;charset=utf-8');
-      showToast('CSVをダウンロードしました');
+      downloadTextFile(`稼働ログ_全期間_${E.formatDateKey(Date.now())}.csv`, engine.exportCsv(), 'text/csv;charset=utf-8');
+      showToast('全期間のCSVをダウンロードしました');
     });
     document.getElementById('btn-export-json').addEventListener('click', () => {
       downloadTextFile(`work_stopwatch_backup_${E.formatDateKey(Date.now())}.json`, engine.exportJsonBackup(), 'application/json');
@@ -772,6 +900,10 @@
   renderAll();
   startWorkerTicker();
   registerServiceWorker();
+  engine.hydrateFromPersistentStorage().then((restored) => {
+    renderAll();
+    if (restored) showToast('保存済みの履歴データを復元しました');
+  });
   if (engine.getSettings().wakeLockEnabled) {
     syncWakeLock(true);
   }

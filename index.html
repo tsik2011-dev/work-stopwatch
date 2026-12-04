@@ -84,8 +84,51 @@
       </div>
     </section>
 
-    <!-- TAB 2: HISTORY -->
+    <!-- TAB 2: HISTORY (MONTHLY + DAILY) -->
     <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="date-nav">
+          <button id="btn-prev-month" class="icon-btn" type="button">◀</button>
+          <div class="date-center">
+            <div id="month-title" class="date-title">----年--月</div>
+            <div id="month-current-badge" class="date-badge">今月 • 1ヶ月カレンダー</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-this-month" class="small-btn" type="button" style="padding:6px 10px;">今月</button>
+            <button id="btn-next-month" class="icon-btn" type="button">▶</button>
+          </div>
+        </div>
+
+        <div id="storage-status-pill" class="storage-pill">1ヶ月分以上 自動保護保存中 • 記録 0日 / 0件</div>
+
+        <div class="summary-2col">
+          <div class="summary-box">
+            <div class="lbl">月間 総稼働</div>
+            <div id="month-work" class="val c-blue">00:00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">稼働日数 / 1日平均</div>
+            <div id="month-avg" class="val c-emerald">0日 / 00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">月間 休憩</div>
+            <div id="month-break" class="val c-amber">00:00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">月間 その他</div>
+            <div id="month-other" class="val c-violet">00:00:00</div>
+          </div>
+        </div>
+
+        <div id="month-stacked-bar" class="stacked-bar"></div>
+        <div id="month-cat-breakdown" class="cat-breakdown"></div>
+
+        <div class="calendar-weekdays">
+          <span>日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span>
+        </div>
+        <div id="month-calendar-grid" class="calendar-grid"></div>
+      </div>
+
       <div class="card">
         <div class="date-nav">
           <button id="btn-prev-day" class="icon-btn" type="button">◀</button>
@@ -93,7 +136,10 @@
             <div id="history-date-title" class="date-title">----/--/--</div>
             <div id="history-today-badge" class="date-badge">本日</div>
           </div>
-          <button id="btn-next-day" class="icon-btn" type="button">▶</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="input-jump-date" class="date-picker-input" type="date" aria-label="日付へ移動" />
+            <button id="btn-next-day" class="icon-btn" type="button">▶</button>
+          </div>
         </div>
         <div id="recent-dates-chips" class="chip-scroll" style="margin-top:10px;"></div>
       </div>
@@ -129,7 +175,8 @@
       </div>
 
       <div class="action-row-wrap">
-        <button id="btn-export-csv" class="small-btn" type="button">📄 CSVダウンロード</button>
+        <button id="btn-export-month-csv" class="small-btn" type="button">📄 この1ヶ月CSV</button>
+        <button id="btn-export-csv" class="small-btn" type="button">📄 全期間CSV</button>
         <button id="btn-export-json" class="small-btn" type="button">💾 バックアップ保存</button>
         <button id="btn-import-json" class="small-btn" type="button">📥 バックアップ読込</button>
         <input id="file-import-json" type="file" accept=".json,application/json" style="display:none" />
@@ -232,7 +279,7 @@
       <span class="ico">⏱️</span><span>計測</span>
     </button>
     <button class="nav-btn" data-tab="tab-history" type="button">
-      <span class="ico">📅</span><span>一日の記録</span>
+      <span class="ico">📅</span><span>月間・日別</span>
     </button>
     <button class="nav-btn" data-tab="tab-settings" type="button">
       <span class="ico">🖼️</span><span>時計横PiP・設定</span>

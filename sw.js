@@ -1,4 +1,4 @@
-const CACHE_NAME = 'work-stopwatch-v1';
+const CACHE_NAME = 'work-stopwatch-v2';
 const ASSETS = [
   './',
   './index.html',

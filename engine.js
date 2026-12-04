@@ -52,6 +52,34 @@
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
+  function formatYearMonth(wallMs) {
+    const d = new Date(wallMs);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function formatYearMonthDisplay(ym) {
+    const parts = String(ym).split('-').map(Number);
+    if (parts.length !== 2 || parts.some(isNaN)) return ym;
+    return `${parts[0]}年${pad2(parts[1])}月`;
+  }
+
+  function shiftYearMonth(ym, deltaMonths) {
+    const parts = String(ym).split('-').map(Number);
+    const d = new Date(parts[0], (parts[1] - 1) + deltaMonths, 1);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function formatTinyDuration(ms) {
+    const totalMin = Math.floor(Math.max(0, ms) / 60000);
+    if (totalMin <= 0) {
+      return ms >= 1000 ? `${Math.floor(ms / 1000)}s` : '';
+    }
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h > 0) return m > 0 ? `${h}h${pad2(m)}` : `${h}h`;
+    return `${m}m`;
+  }
+
   function formatDateDisplay(dateKey) {
     const parts = String(dateKey).split('-').map(Number);
     if (parts.length !== 3 || parts.some(isNaN)) return dateKey;
@@ -125,8 +153,69 @@
     return slices;
   }
 
+  function createIdbMirror() {
+    const hasIdb = typeof indexedDB !== 'undefined';
+    let dbPromise = null;
+
+    function getDb() {
+      if (!hasIdb) return Promise.resolve(null);
+      if (!dbPromise) {
+        dbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open('work_stopwatch_idb', 1);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains('kv')) {
+                db.createObjectStore('kv', { keyPath: 'key' });
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) {
+            resolve(null);
+          }
+        });
+      }
+      return dbPromise;
+    }
+
+    async function put(key, val) {
+      const db = await getDb();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put({ key, val });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    }
+
+    async function get(key) {
+      const db = await getDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('kv', 'readonly');
+          const req = tx.objectStore('kv').get(key);
+          req.onsuccess = () => resolve(req.result ? req.result.val : null);
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    return { put, get };
+  }
+
   function createEngine(storageOverride) {
     const storage = storageOverride || (typeof localStorage !== 'undefined' ? localStorage : createMemoryStorage());
+    const idb = storageOverride ? null : createIdbMirror();
+    let storagePersisted = false;
 
     function loadJson(key, fallback) {
       try {
@@ -139,6 +228,9 @@
 
     function saveJson(key, val) {
       storage.setItem(key, JSON.stringify(val));
+      if (idb) {
+        idb.put(key, val);
+      }
     }
 
     let categories = loadJson(STORAGE_KEYS.CATEGORIES, null);
@@ -498,9 +590,108 @@
       return Array.from(set).sort().reverse();
     }
 
-    function exportCsv() {
+    function computeMonthlySummary(yearMonth, nowWallMs) {
+      const now = nowWallMs != null ? nowWallMs : Date.now();
+      const parts = String(yearMonth).split('-').map(Number);
+      const year = parts[0];
+      const month = parts[1];
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const firstWeekday = new Date(year, month - 1, 1).getDay();
+      const prefix = `${year}-${pad2(month)}-`;
+
+      const dayBuckets = new Map();
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dk = `${prefix}${pad2(d)}`;
+        dayBuckets.set(dk, { dateKey: dk, day: d, workMs: 0, breakMs: 0, otherMs: 0, totalMs: 0 });
+      }
+
+      let totalWorkMs = 0;
+      let totalBreakMs = 0;
+      let totalOtherMs = 0;
+      const catTotalsMap = new Map();
+
+      function accumulateSeg(seg) {
+        const slices = splitIntervalByMidnight(seg.startWallMs, seg.endWallMs);
+        for (const sl of slices) {
+          if (!sl.dateKey.startsWith(prefix)) continue;
+          const bucket = dayBuckets.get(sl.dateKey);
+          if (!bucket) continue;
+
+          if (seg.group === 'WORK') {
+            bucket.workMs += sl.durationMs;
+            totalWorkMs += sl.durationMs;
+          } else if (seg.group === 'BREAK') {
+            bucket.breakMs += sl.durationMs;
+            totalBreakMs += sl.durationMs;
+          } else {
+            bucket.otherMs += sl.durationMs;
+            totalOtherMs += sl.durationMs;
+          }
+          bucket.totalMs += sl.durationMs;
+
+          const existing = catTotalsMap.get(seg.categoryId);
+          if (existing) {
+            existing.durationMs += sl.durationMs;
+          } else {
+            catTotalsMap.set(seg.categoryId, {
+              categoryId: seg.categoryId,
+              categoryName: seg.categoryName,
+              group: seg.group,
+              color: seg.color,
+              emoji: seg.emoji,
+              durationMs: sl.durationMs
+            });
+          }
+        }
+      }
+
+      for (const seg of segments) {
+        accumulateSeg(seg);
+      }
+
+      if (activeState.isRunning && activeState.activeSliceStartWallMs > 0 && now > activeState.activeSliceStartWallMs) {
+        const cat = getCategoryById(activeState.currentCategoryId);
+        accumulateSeg({
+          categoryId: cat.id,
+          categoryName: cat.name,
+          group: cat.group,
+          color: cat.color,
+          emoji: cat.emoji,
+          startWallMs: activeState.activeSliceStartWallMs,
+          endWallMs: now
+        });
+      }
+
+      const days = Array.from(dayBuckets.values());
+      const activeWorkDays = days.filter((d) => d.workMs > 0).length;
+      const averageWorkMsPerActiveDay = activeWorkDays > 0 ? Math.round(totalWorkMs / activeWorkDays) : 0;
+      const categoryTotals = Array.from(catTotalsMap.values()).sort((a, b) => b.durationMs - a.durationMs);
+
+      return {
+        yearMonth: `${year}-${pad2(month)}`,
+        daysInMonth,
+        firstWeekday,
+        days,
+        totalWorkMs,
+        totalBreakMs,
+        totalOtherMs,
+        totalTrackedMs: totalWorkMs + totalBreakMs + totalOtherMs,
+        activeWorkDays,
+        averageWorkMsPerActiveDay,
+        categoryTotals
+      };
+    }
+
+    function exportCsv(yearMonthFilter) {
       const lines = ['\uFEFFID,SessionID,Lap,Group,Category,StartDateTime,EndDateTime,DurationSec,DurationFormatted,Note'];
-      const sorted = segments.slice().sort((a, b) => a.startWallMs - b.startWallMs);
+      const sorted = segments
+        .filter((s) => {
+          if (!yearMonthFilter) return true;
+          return formatYearMonth(s.startWallMs) === yearMonthFilter ||
+            formatYearMonth(Math.max(s.startWallMs, s.endWallMs - 1)) === yearMonthFilter;
+        })
+        .slice()
+        .sort((a, b) => a.startWallMs - b.startWallMs);
       for (const s of sorted) {
         const startStr = `${formatDateKey(s.startWallMs)} ${formatWallTime(s.startWallMs)}`;
         const endStr = `${formatDateKey(s.endWallMs)} ${formatWallTime(s.endWallMs)}`;
@@ -513,6 +704,58 @@
         );
       }
       return lines.join('\r\n');
+    }
+
+    async function hydrateFromPersistentStorage() {
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+        try {
+          storagePersisted = await navigator.storage.persist();
+        } catch (_) {}
+      }
+      if (!idb) return false;
+      let changed = false;
+      try {
+        const idbSegments = await idb.get(STORAGE_KEYS.SEGMENTS);
+        if (segments.length === 0 && Array.isArray(idbSegments) && idbSegments.length > 0) {
+          segments = idbSegments;
+          storage.setItem(STORAGE_KEYS.SEGMENTS, JSON.stringify(segments));
+          changed = true;
+        } else if (segments.length > 0 && (!Array.isArray(idbSegments) || idbSegments.length < segments.length)) {
+          await idb.put(STORAGE_KEYS.SEGMENTS, segments);
+        }
+
+        const idbCats = await idb.get(STORAGE_KEYS.CATEGORIES);
+        if (Array.isArray(idbCats) && idbCats.length > categories.length) {
+          categories = idbCats;
+          storage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
+          changed = true;
+        } else {
+          await idb.put(STORAGE_KEYS.CATEGORIES, categories);
+        }
+
+        const idbActive = await idb.get(STORAGE_KEYS.ACTIVE);
+        if (!activeState.sessionId && idbActive && idbActive.sessionId) {
+          activeState = idbActive;
+          storage.setItem(STORAGE_KEYS.ACTIVE, JSON.stringify(activeState));
+          changed = true;
+        } else {
+          await idb.put(STORAGE_KEYS.ACTIVE, activeState);
+        }
+      } catch (_) {}
+      return changed;
+    }
+
+    function getStorageStats(nowWallMs) {
+      const recordedDays = new Set();
+      for (const seg of segments) {
+        recordedDays.add(formatDateKey(seg.startWallMs));
+        recordedDays.add(formatDateKey(Math.max(seg.startWallMs, seg.endWallMs - 1)));
+      }
+      return {
+        totalSegments: segments.length,
+        recordedDays: recordedDays.size,
+        storagePersisted
+      };
     }
 
     function exportJsonBackup() {
@@ -579,7 +822,10 @@
       deleteSegment,
       getCurrentSessionSegments,
       computeDailySummary,
+      computeMonthlySummary,
       getRecentDateKeys,
+      getStorageStats,
+      hydrateFromPersistentStorage,
       exportCsv,
       exportJsonBackup,
       importJsonBackup
@@ -592,6 +838,10 @@
     createMemoryStorage,
     createEngine,
     formatDateKey,
+    formatYearMonth,
+    formatYearMonthDisplay,
+    shiftYearMonth,
+    formatTinyDuration,
     formatDateDisplay,
     shiftDateKey,
     formatWallTime,
