@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>稼働ログ時計 - ストップウォッチ＆一日記録</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <!-- TAB 1: STOPWATCH -->
+    <section id="tab-timer" class="tab-panel active">
+      <div class="metrics-grid">
+        <div id="card-today-work" class="metric-card">
+          <div class="metric-label">一日の総稼働時間</div>
+          <div id="val-today-work" class="metric-value c-blue">00:00:00</div>
+        </div>
+        <div id="card-work-streak" class="metric-card">
+          <div class="metric-label">稼働中の時間（連続）</div>
+          <div id="val-work-streak" class="metric-value c-emerald">00:00:00</div>
+        </div>
+        <div id="card-today-break" class="metric-card">
+          <div class="metric-label">本日の休憩時間</div>
+          <div id="val-today-break" class="metric-value c-amber">00:00:00</div>
+        </div>
+        <div id="card-today-other" class="metric-card">
+          <div class="metric-label">本日のその他時間</div>
+          <div id="val-today-other" class="metric-value c-violet">00:00:00</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-row">
+          <span class="section-title-sm">活動カテゴリ（切替で記録・ラップ0再スタート）</span>
+          <button id="btn-open-add-cat" class="text-btn" type="button">＋ 追加</button>
+        </div>
+        <div id="category-chips" class="chip-scroll"></div>
+      </div>
+
+      <div id="stopwatch-card" class="card stopwatch-card">
+        <div class="sw-top-row">
+          <span id="active-cat-badge" class="cat-badge">💼 仕事 • ラップ #1</span>
+          <span id="status-pill" class="status-pill">待機中</span>
+        </div>
+
+        <div class="lap-caption">現在のラップ時間（ラップ押下で0から再計測）</div>
+        <div id="lap-readout" class="lap-readout">00:00:00.0</div>
+
+        <div class="total-box">
+          <div>
+            <div class="total-title">総計測時間（通算）</div>
+            <div class="total-sub">ラップを押しても計測し続けます</div>
+          </div>
+          <div id="total-readout" class="total-readout">00:00:00</div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-start-pause" class="btn btn-primary" type="button">▶ スタート</button>
+          <button id="btn-lap" class="btn btn-lap" type="button" disabled>🏁 ラップ (0へ)</button>
+        </div>
+
+        <div class="btn-row-sec">
+          <button id="btn-toggle-break" class="btn btn-outline btn-outline-amber" type="button">☕ 休憩に切替</button>
+          <button id="btn-stop-reset" class="btn btn-outline" type="button" disabled>⏹ 終了・記録</button>
+        </div>
+      </div>
+
+      <div class="pip-banner">
+        <button id="btn-toggle-pip" class="pip-launch-btn" type="button">🖼️ 時計横ミニ小窓 (PiP) を表示</button>
+        <div id="pip-hint-text" class="pip-hint">
+          ※ 小窓が出たら2本指ピンチで最小化し、左上の時計横へドラッグできます（他アプリ使用中も常時表示）
+        </div>
+      </div>
+
+      <div>
+        <div class="section-row">
+          <span id="session-lap-heading" class="section-title-sm">今回セッションのラップ履歴 (0件)</span>
+        </div>
+        <div id="session-laps-list" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: HISTORY -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="date-nav">
+          <button id="btn-prev-day" class="icon-btn" type="button">◀</button>
+          <div class="date-center">
+            <div id="history-date-title" class="date-title">----/--/--</div>
+            <div id="history-today-badge" class="date-badge">本日</div>
+          </div>
+          <button id="btn-next-day" class="icon-btn" type="button">▶</button>
+        </div>
+        <div id="recent-dates-chips" class="chip-scroll" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-row">
+          <span style="font-weight:700;font-size:14px;">一日の稼働・休憩・その他サマリー</span>
+        </div>
+        <div class="summary-3col">
+          <div class="summary-box">
+            <div class="lbl">総稼働</div>
+            <div id="hist-work" class="val c-blue">00:00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">休憩</div>
+            <div id="hist-break" class="val c-amber">00:00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">その他</div>
+            <div id="hist-other" class="val c-violet">00:00:00</div>
+          </div>
+        </div>
+        <div id="hist-stacked-bar" class="stacked-bar"></div>
+        <div id="hist-cat-breakdown" class="cat-breakdown"></div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">24時間タイムライン（時間帯別の稼働・休憩・その他）</div>
+        <canvas id="timeline-canvas" class="timeline-canvas" width="680" height="72"></canvas>
+        <div class="timeline-ticks">
+          <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+        </div>
+      </div>
+
+      <div class="action-row-wrap">
+        <button id="btn-export-csv" class="small-btn" type="button">📄 CSVダウンロード</button>
+        <button id="btn-export-json" class="small-btn" type="button">💾 バックアップ保存</button>
+        <button id="btn-import-json" class="small-btn" type="button">📥 バックアップ読込</button>
+        <input id="file-import-json" type="file" accept=".json,application/json" style="display:none" />
+      </div>
+
+      <div>
+        <div class="section-row" style="margin-bottom:6px;">
+          <span id="history-log-heading" class="section-title-sm">時間帯別ログ (0件 • タップで編集)</span>
+        </div>
+        <div id="history-logs-list" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SETTINGS / PIP -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card setting-group">
+        <div style="font-weight:700;font-size:14px;">時計横ミニ小窓 (PiP) の音声共存モード</div>
+        <label class="radio-row" id="opt-coexist-true">
+          <input type="radio" name="pip-audio-mode" value="coexist" />
+          <div>
+            <div class="radio-title">他アプリの音声と共存モード（推奨）</div>
+            <div class="radio-desc">YouTube・Spotify・音声教材を止めずに、タイマー小窓だけを時計横に常時表示します。</div>
+          </div>
+        </label>
+        <label class="radio-row" id="opt-coexist-false">
+          <input type="radio" name="pip-audio-mode" value="controls" />
+          <div>
+            <div class="radio-title">PiP・通知ボタン操作モード（単独利用向け）</div>
+            <div class="radio-desc">小窓内・通知バーのボタンから ⏮休憩切替 / ⏯停止再開 / ⏭ラップ0 が押せます（※他音楽アプリは一時停止する場合があります）。</div>
+          </div>
+        </label>
+      </div>
+
+      <div class="card setting-group">
+        <div style="font-weight:700;font-size:14px;">小窓内の表示内容</div>
+        <label class="radio-row" id="opt-fmt-lap-total">
+          <input type="radio" name="pip-fmt" value="LAP_AND_TOTAL" />
+          <div>
+            <div class="radio-title">ラップ時間 ＋ 総計測時間</div>
+            <div class="radio-desc">現在の区間と通算計測を同時に表示</div>
+          </div>
+        </label>
+        <label class="radio-row" id="opt-fmt-lap-work">
+          <input type="radio" name="pip-fmt" value="LAP_AND_DAILY_WORK" />
+          <div>
+            <div class="radio-title">ラップ時間 ＋ 本日の総稼働</div>
+            <div class="radio-desc">現在の区間と一日の合計稼働時間を表示</div>
+          </div>
+        </label>
+        <label class="radio-row" id="opt-fmt-lap-only">
+          <input type="radio" name="pip-fmt" value="LAP_ONLY" />
+          <div>
+            <div class="radio-title">ラップ時間のみ（超見やすい大文字）</div>
+            <div class="radio-desc">小窓を最小サイズに縮めたときに最適</div>
+          </div>
+        </label>
+      </div>
+
+      <div class="card setting-group">
+        <div style="font-weight:700;font-size:14px;">小窓のサイズ比率</div>
+        <label class="radio-row" id="opt-aspect-slim">
+          <input type="radio" name="pip-aspect" value="SLIM" />
+          <div>
+            <div class="radio-title">スリム横長（時計横にぴったり）</div>
+            <div class="radio-desc">Android PiP上限に近い横長ピル形状 (476×200)</div>
+          </div>
+        </label>
+        <label class="radio-row" id="opt-aspect-compact">
+          <input type="radio" name="pip-aspect" value="COMPACT" />
+          <div>
+            <div class="radio-title">コンパクト標準</div>
+            <div class="radio-desc">見やすさ重視のバランス比率 (360×200)</div>
+          </div>
+        </label>
+      </div>
+
+      <div class="card setting-group">
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:700;font-size:13px;">画面をスリープさせない（Wake Lock）</div>
+            <div class="radio-desc">机に置いてタイマーを常時表示する場合に便利</div>
+          </div>
+          <input id="chk-wakelock" type="checkbox" style="width:20px;height:20px;accent-color:#60a5fa;" />
+        </div>
+      </div>
+
+      <div class="card setting-group">
+        <div style="font-weight:700;font-size:14px;">高度な保護機能ONのスマホでアプリ化する手順</div>
+        <div class="radio-desc" style="font-size:12px;line-height:1.6;">
+          1. Chrome右上の <strong>⋮（メニュー）</strong> → <strong>「ホーム画面に追加」</strong> → <strong>「インストール」</strong>。<br />
+          2. APKファイルのダウンロード不要で、高度な保護機能をオンにしたままホーム画面からアプリとして起動できます。<br />
+          3. 計測開始後に <strong>「🖼️ 時計横ミニ小窓 (PiP) を表示」</strong> を押すと、他アプリを開いている間も画面上部にタイマー小窓を浮かべられます。
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="tab-timer" type="button">
+      <span class="ico">⏱️</span><span>計測</span>
+    </button>
+    <button class="nav-btn" data-tab="tab-history" type="button">
+      <span class="ico">📅</span><span>一日の記録</span>
+    </button>
+    <button class="nav-btn" data-tab="tab-settings" type="button">
+      <span class="ico">🖼️</span><span>時計横PiP・設定</span>
+    </button>
+  </nav>
+
+  <!-- Add Category Modal -->
+  <div id="modal-add-cat" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-title">カスタムカテゴリを追加</div>
+      <input id="input-cat-name" class="field-input" type="text" placeholder="カテゴリ名（例: 英語学習、開発）" />
+      <div>
+        <div class="section-title-sm" style="margin-bottom:6px;">集計区分</div>
+        <div id="add-cat-group-chips" class="chip-scroll"></div>
+      </div>
+      <div>
+        <div class="section-title-sm" style="margin-bottom:6px;">アイコン</div>
+        <div id="add-cat-emoji-chips" class="chip-scroll"></div>
+      </div>
+      <div>
+        <div class="section-title-sm" style="margin-bottom:6px;">カラー</div>
+        <div id="add-cat-color-chips" class="chip-scroll"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-cancel-add-cat" class="small-btn" type="button">キャンセル</button>
+        <button id="btn-save-add-cat" class="btn btn-primary" style="padding:8px 16px;font-size:13px;" type="button">追加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Segment Modal -->
+  <div id="modal-edit-seg" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-title">記録の修正・削除</div>
+      <div id="edit-seg-time-range" class="radio-desc" style="font-size:12px;"></div>
+      <div>
+        <div class="section-title-sm" style="margin-bottom:6px;">カテゴリを変更</div>
+        <div id="edit-seg-cat-chips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      </div>
+      <input id="input-edit-seg-note" class="field-input" type="text" placeholder="メモ（任意）" />
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button id="btn-delete-seg" class="small-btn btn-danger" type="button">🗑️ 削除</button>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-cancel-edit-seg" class="small-btn" type="button">閉じる</button>
+          <button id="btn-save-edit-seg" class="btn btn-primary" style="padding:8px 16px;font-size:13px;" type="button">保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stop Session Confirm Modal -->
+  <div id="modal-stop-confirm" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-title">セッションを終了しますか？</div>
+      <div class="radio-desc" style="font-size:13px;">
+        現在までの経過分を本日の記録に保存し、ラップ時間と総計測時間を 00:00:00 にリセットします。
+      </div>
+      <div class="modal-actions">
+        <button id="btn-cancel-stop" class="small-btn" type="button">キャンセル</button>
+        <button id="btn-confirm-stop" class="btn btn-primary" style="padding:8px 16px;font-size:13px;" type="button">保存してリセット</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="pip-canvas" width="476" height="200" style="display:none"></canvas>
+  <video id="pip-video" playsinline autoplay></video>
+  <div id="toast" class="toast"></div>
+
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
