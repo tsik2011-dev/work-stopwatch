@@ -418,9 +418,10 @@
     const w = pipCanvas.width;
     const h = pipCanvas.height;
     const ctx = pipCtx;
+    const isBreak = snap.currentCategory.group === 'BREAK';
 
     // Background
-    ctx.fillStyle = '#0b1120';
+    ctx.fillStyle = isBreak ? '#161106' : '#0b1120';
     ctx.fillRect(0, 0, w, h);
 
     // Colored top accent bar
@@ -433,36 +434,58 @@
     ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
 
     // Top Header: Category + Lap# + Status
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 22px sans-serif';
+    ctx.fillStyle = isBreak ? '#fde68a' : '#e2e8f0';
+    ctx.font = 'bold 21px sans-serif';
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    const stateIcon = snap.isRunning ? '●' : (snap.isPaused ? '⏸' : '■');
-    ctx.fillText(`${snap.currentCategory.emoji} ${snap.currentCategory.name} #${snap.lapNumber}`, 18, 22);
+    const stateIcon = snap.isRunning ? (isBreak ? '☕休憩中' : '●計測中') : (snap.isPaused ? '⏸停止' : '■待機');
+    ctx.fillText(`${snap.currentCategory.emoji} ${snap.currentCategory.name} #${snap.lapNumber}`, 18, 20);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = snap.isRunning ? '#34d399' : '#fbbf24';
-    ctx.fillText(stateIcon, w - 18, 22);
+    ctx.fillStyle = snap.isRunning ? (isBreak ? '#fbbf24' : '#34d399') : '#94a3b8';
+    ctx.fillText(stateIcon, w - 18, 20);
 
     // Center Main Readout (Lap Time)
     const lapText = E.formatCompactTime(snap.currentLapElapsedMs);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = isBreak ? '#fef3c7' : '#ffffff';
     if (settings.pipDisplayFormat === 'LAP_ONLY') {
       ctx.font = `bold ${w >= 440 ? 96 : 78}px monospace`;
-      ctx.fillText(lapText, w / 2, h * 0.58);
+      ctx.fillText(lapText, w / 2, h * 0.56);
     } else {
-      ctx.font = `bold ${w >= 440 ? 78 : 64}px monospace`;
-      ctx.fillText(lapText, w / 2, h * 0.52);
+      ctx.font = `bold ${w >= 440 ? 74 : 60}px monospace`;
+      ctx.fillText(lapText, w / 2, h * 0.48);
 
-      // Bottom Line: Total or Today's Work
-      ctx.font = 'bold 22px monospace';
+      // Bottom Line: Total + Work + Break color-coded
+      const totalStr = E.formatCompactTime(snap.totalSessionElapsedMs);
+      const workStr = E.formatCompactTime(todaySummary.totalWorkMs);
+      const breakStr = E.formatCompactTime(todaySummary.totalBreakMs);
+      ctx.font = 'bold 18px monospace';
+      ctx.textBaseline = 'bottom';
+      ctx.textAlign = 'left';
       ctx.fillStyle = '#93c5fd';
-      const bottomText = settings.pipDisplayFormat === 'LAP_AND_DAILY_WORK'
-        ? `本日稼働 ${E.formatCompactTime(todaySummary.totalWorkMs)}  |  総 ${E.formatCompactTime(snap.totalSessionElapsedMs)}`
-        : `総計測 ${E.formatCompactTime(snap.totalSessionElapsedMs)}  |  稼 ${E.formatCompactTime(todaySummary.totalWorkMs)}`;
-      ctx.fillText(bottomText, w / 2, h - 28);
+      ctx.fillText(`総${totalStr}`, 18, h - 18);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(`稼${workStr}`, w / 2, h - 18);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText(`☕休${breakStr}`, w - 18, h - 18);
+    }
+
+    // Bottom 3-color proportional bar
+    const tracked = todaySummary.totalTrackedMs;
+    if (tracked > 0) {
+      const wW = (todaySummary.totalWorkMs / tracked) * w;
+      const bW = (todaySummary.totalBreakMs / tracked) * w;
+      const oW = (todaySummary.totalOtherMs / tracked) * w;
+      ctx.fillStyle = '#60a5fa';
+      ctx.fillRect(0, h - 6, wW, 6);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(wW, h - 6, bW, 6);
+      ctx.fillStyle = '#a78bfa';
+      ctx.fillRect(wW + bW, h - 6, oW, 6);
     }
 
     if (pipVideoTrack && typeof pipVideoTrack.requestFrame === 'function') {
